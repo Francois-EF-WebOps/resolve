@@ -4,7 +4,7 @@ import { createBackup, readStoredCases, restoreBackup, writeStoredCases } from "
 
 const today = () => new Date().toISOString().slice(0, 10);
 const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-const initialStorage = readStoredCases(localStorage);
+function getBrowserStorage(): Storage {\n  try { return window.localStorage; }\n  catch { return { getItem() { throw new Error("Storage unavailable"); }, setItem() { throw new Error("Storage unavailable"); }, removeItem() {}, clear() {}, key() { return null; }, get length() { return 0; } }; }\n}\nconst initialStorage = readStoredCases(getBrowserStorage());
 
 function downloadBackup(cases: CaseRecord[]) {
   const blob = new Blob([JSON.stringify(createBackup(cases), null, 2)], { type: "application/json" });
@@ -25,7 +25,7 @@ export default function App() {
   const importRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (storageKind === "corrupt" || storageKind === "unavailable") return;
-    const result = writeStoredCases(localStorage, cases);
+    const result = writeStoredCases(getBrowserStorage(), cases);
     if (!result.ok) { setStorageMessage(result.error); setStorageKind("unavailable"); }
     else setStorageMessage("");
   }, [cases, storageKind]);
