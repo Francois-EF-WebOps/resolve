@@ -1,0 +1,10 @@
+export type EntryKind = "note" | "evidence" | "follow-up" | "status";
+export type Entry = { id: string; kind: EntryKind; text: string; date: string };
+export type CaseRecord = { id: string; title: string; organisation: string; summary: string; status: "open" | "waiting" | "resolved"; createdAt: string; updatedAt: string; entries: Entry[] };
+export type StorageRead = { kind: "empty" | "ok" | "corrupt" | "unavailable"; cases: CaseRecord[]; error?: string };
+export function validateCases(value: unknown): { valid: true; cases: CaseRecord[] } | { valid: false; error: string };
+export function parseBackup(value: unknown): { valid: true; cases: CaseRecord[] } | { valid: false; error: string };
+export function readStoredCases(storage: Storage): StorageRead;
+export function writeStoredCases(storage: Storage, cases: CaseRecord[]): { ok: true } | { ok: false; error: string };
+export function createBackup(cases: CaseRecord[], exportedAt?: string): { schemaVersion: number; exportedAt: string; caseCount: number; cases: CaseRecord[] };
+export function restoreBackup(text: string): { valid: true; cases: CaseRecord[] } | { valid: false; error: string };
