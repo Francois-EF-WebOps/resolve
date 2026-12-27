@@ -1,25 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { CaseRecord, Entry } from "./storage.mjs";
+import { createBackup, readStoredCases, restoreBackup, writeStoredCases } from "./storage.mjs";
 
-type Entry = { id: string; kind: "note" | "evidence" | "follow-up" | "status"; text: string; date: string };
-type CaseRecord = { id: string; title: string; organisation: string; summary: string; status: "open" | "waiting" | "resolved"; createdAt: string; updatedAt: string; entries: Entry[] };
-const KEY = "resolve.cases.v1";
 const today = () => new Date().toISOString().slice(0, 10);
 const makeId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-function readCases(): CaseRecord[] {
-  try { const raw = localStorage.getItem(KEY); if (!raw) return []; const data: unknown = JSON.parse(raw); return Array.isArray(data) ? data as CaseRecord[] : []; }
-  catch { return []; }
-}
+const initialStorage = readStoredCases(localStorage);
+
 function downloadBackup(cases: CaseRecord[]) {
-  const blob = new Blob([JSON.stringify({ schemaVersion: 1, exportedAt: new Date().toISOString(), cases }, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = `resolve-backup-${today()}.json`; a.click(); URL.revokeObjectURL(url);
+  const blob = new Blob([JSON.stringify(createBackup(cases), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `resolve-backup-${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export default function App() {
-  const [cases, setCases] = useState<CaseRecord[]>(readCases);
+  const [cases, setCases] = useState<CaseRecord[]>(initialStorage.cases);
+  const [storageKind, setStorageKind] = useState(initialStorage.kind);
+  const [storageMessage, setStorageMessage] = useState(initialStorage.error ?? "");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [title, setTitle] = useState(""); const [organisation, setOrganisation] = useState(""); const [summary, setSummary] = useState("");
   const [entryText, setEntryText] = useState(""); const [entryKind, setEntryKind] = useState<Entry["kind"]>("note");
   const [query, setQuery] = useState(""); const [showNew, setShowNew] = useState(false);
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(cases)); } catch { /* Storage may be unavailable or full; never discard the in-memory session. */ } }, [cases]);
+  const importRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (storageKind === "corrupt" || storageKind === "unavailable") return;
+    const result = writeStoredCases(localStorage, cases);
+    if (!result.ok) { setStorageMessage(result.error); setStorageKind("unavailable"); }
+    else setStorageMessage("");
+  }, [cases, storageKind]);
   const selected = cases.find(c => c.id === selectedId) ?? null;
   const visible = useMemo(() => cases.filter(c => `${c.title} ${c.organisation} ${c.summary}`.toLowerCase().includes(query.toLowerCase())), [cases, query]);
   function createCase(e: React.FormEvent) {
@@ -37,8 +46,20 @@ export default function App() {
     const entry: Entry = { id: makeId(), kind: "status", text: `Status changed to ${status}`, date: now };
     setCases(prev => prev.map(c => c.id === selected.id ? { ...c, status, updatedAt: now, entries: [entry, ...c.entries] } : c));
   }
+  async function importBackup(file?: File) {
+    if (!file) return;
+    try {
+      const result = restoreBackup(await file.text());
+      if (!result.valid) { setStorageMessage(`Restore rejected: ${result.error}`); return; }
+      const accepted = window.confirm(`Restore ${result.cases.length} case(s)? This replaces the cases currently shown in Resolve.`);
+      if (!accepted) return;
+      setCases(result.cases); setSelectedId(null); setShowNew(false); setStorageKind("ok"); setStorageMessage("Backup restored. Export a fresh backup after checking your records.");
+    } catch { setStorageMessage("The selected backup could not be read. No records were changed."); }
+    finally { if (importRef.current) importRef.current.value = ""; }
+  }
   return <main className="app-shell">
-    <header className="topbar"><a className="brand" href="#" onClick={e => { e.preventDefault(); setSelectedId(null); }}>resolve<span>.</span></a><div className="top-actions"><span className="local-label"><i/> Stored on this device</span><button className="button secondary small" onClick={() => downloadBackup(cases)} disabled={!cases.length}>Export backup</button></div></header>
+    <header className="topbar"><a className="brand" href="#" onClick={e => { e.preventDefault(); setSelectedId(null); }}>resolve<span>.</span></a><div className="top-actions"><span className="local-label"><i/> Stored on this device</span><button className="button secondary small" onClick={() => downloadBackup(cases)} disabled={!cases.length}>Export backup</button><button className="button secondary small" onClick={() => importRef.current?.click()}>Restore backup</button><input ref={importRef} type="file" accept="application/json,.json" className="sr-only" aria-label="Choose Resolve backup" onChange={e => void importBackup(e.target.files?.[0])}/></div></header>
+    {storageMessage && <div className={`storage-alert ${storageKind === "corrupt" || storageKind === "unavailable" ? "warning" : ""}`} role="alert"><strong>{storageKind === "corrupt" ? "Saved data needs attention." : storageKind === "unavailable" ? "Storage warning." : "Backup status."}</strong> {storageMessage} {storageKind === "corrupt" && "Do not clear browser data. Restore a known-good Resolve backup to replace the damaged local record."}</div>}
     <section className="intro-row"><div><p className="eyebrow">Your case workspace</p><h1>Bring the problem into focus.</h1><p className="subhead">Keep the facts, evidence and next steps together. Work through one situation at a time.</p></div><div className="intro-mark" aria-hidden="true">R.</div></section>
     <div className="workspace">
       <aside className="case-sidebar"><div className="sidebar-heading"><h2>Your cases <span>{cases.length}</span></h2><button className="button primary small" onClick={() => { setShowNew(v => !v); setSelectedId(null); }}>＋ New case</button></div>
@@ -58,6 +79,6 @@ export default function App() {
         </> : <div className="welcome-panel"><div className="welcome-icon">R.</div><p className="eyebrow">One step at a time</p><h2>{cases.length ? "Choose a case to continue." : "Start with the situation."}</h2><p>{cases.length ? "Select a case on the left to review its timeline, record an update or plan a follow-up." : "Create a case to capture what happened, who is involved and what needs to happen next."}</p><button className="button primary" onClick={() => setShowNew(true)}>＋ Create your first case</button></div>}
       </section>
     </div>
-    <footer className="app-footer"><span>Resolve · Private workspace</span><span>Data stays in this browser on this device. Export backups regularly. This first version does not encrypt browser storage or upload evidence.</span><span>Resolve helps organise information; it is not legal representation and cannot guarantee an outcome.</span></footer>
+    <footer className="app-footer"><span>Resolve · Private workspace</span><span>Data stays in this browser on this device. Browser storage is not encrypted. Export backups regularly and keep them somewhere private.</span><span>Resolve helps organise information; it is not legal representation and cannot guarantee an outcome.</span></footer>
   </main>;
 }
