@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STORAGE_KEY, validateCases, readStoredCases, writeStoredCases, createBackup, restoreBackup } from "../src/app/storage.mjs";
+import { validateCases, readStoredCases, writeStoredCases, createBackup, restoreBackup } from "../src/app/storage.mjs";
 
 const sample = [{ id: "c1", title: "Insurance claim", organisation: "Insurer", summary: "Claim pending", status: "open", createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", entries: [{ id: "e1", kind: "note", text: "Called support", date: "2026-01-02T00:00:00.000Z" }] }];
 function memoryStorage(initial = null) {
@@ -39,6 +39,6 @@ test("rejects invalid JSON and unsupported backup versions", () => {
   assert.equal(restoreBackup(JSON.stringify({ schemaVersion: 99, cases: sample })).valid, false);
 });
 test("rejects duplicate IDs in imported backups", () => {
-  const backup = createBackup([...sample, ...sample]);
+  const backup = { schemaVersion: 1, exportedAt: "2026-01-03T00:00:00.000Z", caseCount: 2, cases: [...sample, ...sample] };
   assert.equal(restoreBackup(JSON.stringify(backup)).valid, false);
 });
